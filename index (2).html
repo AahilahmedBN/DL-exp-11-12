@@ -1,0 +1,1376 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Exp 11 & 12 — Attention & Transformers</title>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&family=Syne:wght@400;700;800&display=swap" rel="stylesheet"/>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<script src="https://d3js.org/d3.v7.min.js"></script>
+<style>
+  :root {
+    --bg: #080c12;
+    --surface: #0d1520;
+    --surface2: #121d2e;
+    --border: #1e3a5f;
+    --accent: #00d4ff;
+    --accent2: #ff6b35;
+    --accent3: #7fff6b;
+    --text: #e8f4fd;
+    --muted: #5a8ab0;
+    --enc: #1565c0;
+    --dec: #bf360c;
+    --norm: #6a1b9a;
+    --ff: #004d40;
+    --out: #1b5e20;
+  }
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Syne', sans-serif;
+    overflow-x: hidden;
+  }
+
+  /* noise overlay */
+  body::before {
+    content: '';
+    position: fixed; inset: 0;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)' opacity='0.04'/%3E%3C/svg%3E");
+    pointer-events: none; z-index: 0;
+  }
+
+  /* HEADER */
+  header {
+    position: relative; z-index: 10;
+    padding: 3rem 4rem 2rem;
+    border-bottom: 1px solid var(--border);
+    background: linear-gradient(180deg, #0a1929 0%, transparent 100%);
+  }
+  .header-tag {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.7rem;
+    color: var(--accent);
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    margin-bottom: 0.75rem;
+  }
+  h1 {
+    font-size: clamp(1.8rem, 4vw, 3rem);
+    font-weight: 800;
+    line-height: 1.1;
+    background: linear-gradient(135deg, var(--accent) 0%, #7eb8ff 50%, var(--accent2) 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+  }
+  .header-sub {
+    margin-top: 0.75rem;
+    color: var(--muted);
+    font-size: 0.95rem;
+    font-family: 'JetBrains Mono', monospace;
+  }
+
+  /* NAV TABS */
+  nav {
+    position: sticky; top: 0; z-index: 100;
+    background: rgba(8,12,18,0.92);
+    backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--border);
+    padding: 0 4rem;
+    display: flex; gap: 0; overflow-x: auto;
+  }
+  nav button {
+    background: none; border: none; cursor: pointer;
+    color: var(--muted);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.75rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    padding: 1rem 1.5rem;
+    border-bottom: 2px solid transparent;
+    transition: all 0.2s;
+    white-space: nowrap;
+  }
+  nav button:hover { color: var(--text); }
+  nav button.active {
+    color: var(--accent);
+    border-bottom-color: var(--accent);
+  }
+  .exp-badge {
+    font-size: 0.6rem;
+    background: var(--accent);
+    color: var(--bg);
+    padding: 1px 5px;
+    border-radius: 3px;
+    margin-left: 6px;
+    font-weight: 700;
+    vertical-align: middle;
+  }
+  .exp-badge.e12 { background: var(--accent2); }
+
+  /* SECTIONS */
+  main { position: relative; z-index: 1; }
+  .section { display: none; padding: 3rem 4rem; animation: fadeIn 0.3s ease; }
+  .section.active { display: block; }
+  @keyframes fadeIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+
+  .section-header {
+    display: flex; align-items: flex-start; gap: 1.5rem;
+    margin-bottom: 2.5rem;
+    padding-bottom: 1.5rem;
+    border-bottom: 1px solid var(--border);
+  }
+  .section-num {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 3rem; font-weight: 700;
+    color: var(--border);
+    line-height: 1;
+    flex-shrink: 0;
+  }
+  .section-title { font-size: 1.6rem; font-weight: 800; margin-bottom: 0.4rem; }
+  .section-desc { color: var(--muted); font-size: 0.9rem; line-height: 1.6; }
+
+  /* CARDS */
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 2rem;
+    margin-bottom: 2rem;
+  }
+  .card-title {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.75rem;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin-bottom: 1.5rem;
+  }
+  .card-title.orange { color: var(--accent2); }
+  .card-title.green  { color: var(--accent3); }
+
+  /* CONTROLS */
+  .controls {
+    display: flex; flex-wrap: wrap; gap: 1rem;
+    margin-bottom: 1.5rem;
+    padding: 1rem 1.5rem;
+    background: var(--surface2);
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    align-items: center;
+  }
+  .ctrl-label {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.72rem;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+  }
+  select, input[type=range] {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: 6px;
+    padding: 0.4rem 0.8rem;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.8rem;
+    cursor: pointer;
+  }
+  select:focus { outline: none; border-color: var(--accent); }
+  input[type=range] { padding: 0; width: 140px; accent-color: var(--accent); }
+  .range-val {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.8rem;
+    color: var(--accent);
+    min-width: 2.5rem;
+  }
+  .btn {
+    background: var(--accent);
+    color: var(--bg);
+    border: none; border-radius: 6px;
+    padding: 0.45rem 1.2rem;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.75rem;
+    font-weight: 700;
+    cursor: pointer;
+    letter-spacing: 0.05em;
+    transition: all 0.15s;
+  }
+  .btn:hover { opacity: 0.85; transform: translateY(-1px); }
+  .btn.orange { background: var(--accent2); }
+  .btn.green  { background: var(--accent3); }
+
+  /* HEATMAP GRID */
+  .heatmap-wrap { overflow-x: auto; }
+  .heatmap-grid {
+    display: grid;
+    gap: 2px;
+    width: fit-content;
+    margin: 0 auto;
+  }
+  .heatmap-cell {
+    width: 56px; height: 44px;
+    display: flex; align-items: center; justify-content: center;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.72rem; font-weight: 700;
+    border-radius: 4px;
+    transition: transform 0.1s, box-shadow 0.1s;
+    cursor: default;
+    position: relative;
+  }
+  .heatmap-cell:hover {
+    transform: scale(1.15);
+    box-shadow: 0 0 12px rgba(0,212,255,0.5);
+    z-index: 5;
+  }
+  .heatmap-axis-label {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.68rem;
+    color: var(--muted);
+    text-align: center;
+    padding: 4px 2px;
+    width: 56px;
+  }
+  .heatmap-row-label {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.68rem;
+    color: var(--muted);
+    display: flex; align-items: center;
+    padding-right: 8px;
+    white-space: nowrap;
+    width: 60px; justify-content: flex-end;
+  }
+
+  /* CANVAS CHARTS */
+  .chart-wrap { position: relative; }
+  canvas { max-width: 100%; }
+
+  /* GRID LAYOUTS */
+  .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; }
+  .three-col { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 1.5rem; }
+  @media (max-width: 900px) {
+    .two-col, .three-col { grid-template-columns: 1fr; }
+    nav { padding: 0 1rem; }
+    .section { padding: 2rem 1.5rem; }
+    header { padding: 2rem 1.5rem; }
+  }
+
+  /* TRANSFORMER DIAGRAM */
+  #arch-svg { width: 100%; max-width: 800px; display: block; margin: 0 auto; }
+
+  /* TOOLTIP */
+  .tooltip {
+    position: fixed;
+    background: rgba(13,21,32,0.95);
+    border: 1px solid var(--accent);
+    border-radius: 6px;
+    padding: 8px 12px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.75rem;
+    color: var(--text);
+    pointer-events: none;
+    z-index: 999;
+    display: none;
+  }
+
+  /* INFO PILLS */
+  .info-row { display: flex; gap: 1rem; flex-wrap: wrap; margin-top: 1rem; }
+  .pill {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    padding: 0.35rem 1rem;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.7rem;
+    color: var(--muted);
+  }
+  .pill span { color: var(--accent); font-weight: 700; }
+
+  /* PE GRID */
+  #pe-grid { display: grid; gap: 1px; width: 100%; }
+  .pe-cell {
+    height: 16px;
+    border-radius: 2px;
+    transition: opacity 0.2s;
+  }
+
+  /* SCROLLBAR */
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: var(--bg); }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="header-tag">Deep Learning Lab &nbsp;·&nbsp; Experiment 11 & 12</div>
+  <h1>Attention Mechanism<br>& Transformer Architecture</h1>
+  <p class="header-sub">// interactive visualizations &nbsp;·&nbsp; Dr. Sachin Balawant Takmare</p>
+</header>
+
+<nav>
+  <button class="active" onclick="showTab('heatmap')">Attention Heatmap <span class="exp-badge">11</span></button>
+  <button onclick="showTab('types')">Attention Types <span class="exp-badge">11</span></button>
+  <button onclick="showTab('self')">Self-Attention <span class="exp-badge">11</span></button>
+  <button onclick="showTab('qkv')">Q·K·V Attention <span class="exp-badge e12">12</span></button>
+  <button onclick="showTab('multihead')">Multi-Head <span class="exp-badge e12">12</span></button>
+  <button onclick="showTab('pe')">Positional Encoding <span class="exp-badge e12">12</span></button>
+  <button onclick="showTab('arch')">Architecture <span class="exp-badge e12">12</span></button>
+</nav>
+
+<div class="tooltip" id="tooltip"></div>
+
+<main>
+
+<!-- ═══════════════════════════════════════════════════
+     TAB 1 — Attention Heatmap (Exp 11)
+═══════════════════════════════════════════════════ -->
+<section class="section active" id="tab-heatmap">
+  <div class="section-header">
+    <div class="section-num">01</div>
+    <div>
+      <div class="section-title">Bahdanau Attention Heatmap</div>
+      <div class="section-desc">
+        Visualizes how strongly each decoder output token attends to each encoder input token during
+        Neural Machine Translation. Brighter cells = higher attention weight. Hover any cell for exact value.
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-title">Controls</div>
+    <div class="controls">
+      <span class="ctrl-label">Language pair</span>
+      <select id="lang-select" onchange="renderHeatmap()">
+        <option value="enfr">English → French</option>
+        <option value="ende">English → German</option>
+        <option value="enes">English → Spanish</option>
+      </select>
+      <span class="ctrl-label">Color scheme</span>
+      <select id="color-select" onchange="renderHeatmap()">
+        <option value="heat">Heat (Yellow→Red)</option>
+        <option value="blue">Blue (White→Navy)</option>
+        <option value="green">Green (Mint→Forest)</option>
+      </select>
+      <button class="btn" onclick="randomizeWeights()">Randomize Weights</button>
+    </div>
+
+    <div class="heatmap-wrap">
+      <div id="heatmap-container"></div>
+    </div>
+
+    <div class="info-row">
+      <div class="pill">Model: <span>Seq2Seq + Bahdanau Attention</span></div>
+      <div class="pill">Year: <span>2015</span></div>
+      <div class="pill">Each row sums to: <span>1.0</span></div>
+    </div>
+  </div>
+</section>
+
+<!-- ═══════════════════════════════════════════════════
+     TAB 2 — Attention Types (Exp 11)
+═══════════════════════════════════════════════════ -->
+<section class="section" id="tab-types">
+  <div class="section-header">
+    <div class="section-num">02</div>
+    <div>
+      <div class="section-title">Additive vs Multiplicative Attention</div>
+      <div class="section-desc">
+        Compares alignment scores and softmax weights for Bahdanau (Additive) and Luong (Multiplicative) attention.
+        Select a query token to see how the attention distribution shifts.
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-title">Controls</div>
+    <div class="controls">
+      <span class="ctrl-label">Query token</span>
+      <select id="query-token" onchange="renderTypes()">
+        <option value="0">I</option>
+        <option value="1">love</option>
+        <option value="2">deep</option>
+        <option value="3" selected>learning</option>
+        <option value="4">models</option>
+      </select>
+      <span class="ctrl-label">Noise</span>
+      <input type="range" id="noise-slider" min="0" max="50" value="10" oninput="updateNoise(this)"/>
+      <span class="range-val" id="noise-val">0.10</span>
+      <button class="btn orange" onclick="renderTypes()">Recompute</button>
+    </div>
+    <div class="two-col">
+      <div class="card-title orange" style="margin-bottom:0.5rem">Raw Alignment Scores</div>
+      <div class="card-title orange" style="margin-bottom:0.5rem">Softmax Attention Weights</div>
+    </div>
+    <div class="two-col">
+      <div class="chart-wrap"><canvas id="chart-scores"></canvas></div>
+      <div class="chart-wrap"><canvas id="chart-weights"></canvas></div>
+    </div>
+  </div>
+</section>
+
+<!-- ═══════════════════════════════════════════════════
+     TAB 3 — Self-Attention (Exp 11)
+═══════════════════════════════════════════════════ -->
+<section class="section" id="tab-self">
+  <div class="section-header">
+    <div class="section-num">03</div>
+    <div>
+      <div class="section-title">Self-Attention — Token Relationships</div>
+      <div class="section-desc">
+        In self-attention, every token attends to every other token in the same sequence.
+        Click any source token to highlight how strongly it attends to all others.
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-title">Click a token to see its attention distribution</div>
+    <div id="self-attn-container"></div>
+  </div>
+
+  <div class="card">
+    <div class="card-title green">Full Self-Attention Matrix</div>
+    <div class="heatmap-wrap"><div id="self-heatmap"></div></div>
+  </div>
+</section>
+
+<!-- ═══════════════════════════════════════════════════
+     TAB 4 — QKV Attention (Exp 12)
+═══════════════════════════════════════════════════ -->
+<section class="section" id="tab-qkv">
+  <div class="section-header">
+    <div class="section-num">04</div>
+    <div>
+      <div class="section-title">Scaled Dot-Product Attention: Q · K · V</div>
+      <div class="section-desc">
+        The core computation of Transformer attention:
+        Attention(Q,K,V) = softmax( QKᵀ / √d_k ) · V
+        Visualizes all four matrices — Query, Key, Attention Weights, Output.
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="controls">
+      <span class="ctrl-label">d_k</span>
+      <select id="dk-select" onchange="renderQKV()">
+        <option value="4">4</option>
+        <option value="8" selected>8</option>
+        <option value="16">16</option>
+      </select>
+      <button class="btn" onclick="renderQKV()">Regenerate Matrices</button>
+    </div>
+    <div style="display:grid; grid-template-columns:repeat(4,1fr); gap:1rem; overflow-x:auto;">
+      <div>
+        <div class="card-title" style="text-align:center">Query (Q)</div>
+        <div id="qkv-Q"></div>
+      </div>
+      <div>
+        <div class="card-title orange" style="text-align:center">Key (K)</div>
+        <div id="qkv-K"></div>
+      </div>
+      <div>
+        <div class="card-title green" style="text-align:center">Attn Weights</div>
+        <div id="qkv-W"></div>
+      </div>
+      <div>
+        <div class="card-title" style="color:#c084fc; text-align:center">Output</div>
+        <div id="qkv-O"></div>
+      </div>
+    </div>
+    <div class="info-row" style="margin-top:1.5rem">
+      <div class="pill">Formula: <span>softmax(QKᵀ/√d_k)·V</span></div>
+      <div class="pill">Scaling prevents: <span>vanishing gradients in softmax</span></div>
+    </div>
+  </div>
+</section>
+
+<!-- ═══════════════════════════════════════════════════
+     TAB 5 — Multi-Head Attention (Exp 12)
+═══════════════════════════════════════════════════ -->
+<section class="section" id="tab-multihead">
+  <div class="section-header">
+    <div class="section-num">05</div>
+    <div>
+      <div class="section-title">Multi-Head Self-Attention</div>
+      <div class="section-desc">
+        Multiple attention heads run in parallel, each learning different token relationships.
+        Use the slider to add more heads and observe how patterns diversify.
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="controls">
+      <span class="ctrl-label">Num heads</span>
+      <input type="range" id="heads-slider" min="1" max="6" value="3" oninput="updateHeads(this)"/>
+      <span class="range-val" id="heads-val">3</span>
+      <button class="btn" onclick="renderMultiHead()">Regenerate</button>
+    </div>
+    <div id="multihead-container" style="display:grid; gap:1.5rem;"></div>
+  </div>
+</section>
+
+<!-- ═══════════════════════════════════════════════════
+     TAB 6 — Positional Encoding (Exp 12)
+═══════════════════════════════════════════════════ -->
+<section class="section" id="tab-pe">
+  <div class="section-header">
+    <div class="section-num">06</div>
+    <div>
+      <div class="section-title">Positional Encoding</div>
+      <div class="section-desc">
+        Since Transformers have no recurrence, positional encoding injects sequence order.
+        PE(pos,2i) = sin(pos/10000^(2i/d)), PE(pos,2i+1) = cos(pos/10000^(2i/d))
+      </div>
+    </div>
+  </div>
+
+  <div class="two-col">
+    <div class="card">
+      <div class="card-title">PE Matrix Heatmap</div>
+      <div class="controls">
+        <span class="ctrl-label">Seq len</span>
+        <input type="range" id="pe-seq" min="8" max="40" value="20" oninput="renderPE()"/>
+        <span class="range-val" id="pe-seq-val">20</span>
+        <span class="ctrl-label">d_model</span>
+        <select id="pe-d" onchange="renderPE()">
+          <option value="32">32</option>
+          <option value="64" selected>64</option>
+          <option value="128">128</option>
+        </select>
+      </div>
+      <div id="pe-heatmap" style="overflow:auto; max-height:350px;"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-title orange">Sine Wave Patterns</div>
+      <div class="controls">
+        <span class="ctrl-label">Dimensions to show</span>
+        <select id="pe-dims-select" onchange="renderPEchart()" multiple size="4"
+          style="height:auto; padding:4px; min-width:120px;">
+          <option value="0" selected>dim 0</option>
+          <option value="1" selected>dim 1</option>
+          <option value="4" selected>dim 4</option>
+          <option value="8">dim 8</option>
+          <option value="16" selected>dim 16</option>
+          <option value="32">dim 32</option>
+        </select>
+      </div>
+      <div class="chart-wrap"><canvas id="pe-chart" height="260"></canvas></div>
+    </div>
+  </div>
+</section>
+
+<!-- ═══════════════════════════════════════════════════
+     TAB 7 — Architecture (Exp 12)
+═══════════════════════════════════════════════════ -->
+<section class="section" id="tab-arch">
+  <div class="section-header">
+    <div class="section-num">07</div>
+    <div>
+      <div class="section-title">Transformer Architecture Diagram</div>
+      <div class="section-desc">
+        Full Encoder–Decoder Transformer (Vaswani et al., 2017). Hover over any block
+        to read what it does. Click the N× badge to toggle stacked layers view.
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="controls">
+      <span class="ctrl-label">Encoder layers</span>
+      <input type="range" id="enc-layers" min="1" max="6" value="1" oninput="updateLayers('enc', this)"/>
+      <span class="range-val" id="enc-layers-val">1</span>
+      <span class="ctrl-label">Decoder layers</span>
+      <input type="range" id="dec-layers" min="1" max="6" value="1" oninput="updateLayers('dec', this)"/>
+      <span class="range-val" id="dec-layers-val">1</span>
+    </div>
+    <svg id="arch-svg" viewBox="0 0 780 680" xmlns="http://www.w3.org/2000/svg"></svg>
+  </div>
+</section>
+
+</main>
+
+<script>
+// ─────────────────────────────────────────────────────
+// UTILITIES
+// ─────────────────────────────────────────────────────
+let rng = (() => {
+  let seed = 42;
+  return () => {
+    seed = (seed * 1664525 + 1013904223) & 0xffffffff;
+    return (seed >>> 0) / 0xffffffff;
+  };
+})();
+
+function resetRng(s=42) {
+  let seed = s;
+  rng = () => {
+    seed = (seed * 1664525 + 1013904223) & 0xffffffff;
+    return (seed >>> 0) / 0xffffffff;
+  };
+}
+
+function randn() {
+  let u = 0, v = 0;
+  while(!u) u = rng();
+  while(!v) v = rng();
+  return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
+}
+
+function softmax(arr) {
+  const max = Math.max(...arr);
+  const e = arr.map(x => Math.exp(x - max));
+  const sum = e.reduce((a,b)=>a+b,0);
+  return e.map(x => x/sum);
+}
+
+function softmax2d(mat) {
+  return mat.map(row => softmax(row));
+}
+
+function lerpColor(t, scheme) {
+  const schemes = {
+    heat: [[255,255,220],[255,180,50],[220,50,30],[140,10,10]],
+    blue: [[240,248,255],[100,170,240],[30,80,200],[10,20,100]],
+    green:[[220,255,230],[80,200,120],[20,130,60],[5,60,20]],
+  };
+  const stops = schemes[scheme] || schemes.heat;
+  t = Math.max(0, Math.min(1, t));
+  const idx = t * (stops.length - 1);
+  const lo = Math.floor(idx), hi = Math.min(lo+1, stops.length-1);
+  const f = idx - lo;
+  const c = stops[lo].map((v,i) => Math.round(v + f*(stops[hi][i]-v)));
+  const lum = (0.299*c[0]+0.587*c[1]+0.114*c[2]);
+  const fg = lum > 140 ? '#1a1a1a' : '#ffffff';
+  return { bg: `rgb(${c})`, fg };
+}
+
+const tooltip = document.getElementById('tooltip');
+function showTip(e, html) {
+  tooltip.innerHTML = html;
+  tooltip.style.display = 'block';
+  tooltip.style.left = (e.clientX + 14) + 'px';
+  tooltip.style.top  = (e.clientY + 14) + 'px';
+}
+function hideTip() { tooltip.style.display = 'none'; }
+document.addEventListener('mousemove', e => {
+  if(tooltip.style.display === 'block') {
+    tooltip.style.left = (e.clientX + 14) + 'px';
+    tooltip.style.top  = (e.clientY + 14) + 'px';
+  }
+});
+
+// ─────────────────────────────────────────────────────
+// TAB ROUTING
+// ─────────────────────────────────────────────────────
+function showTab(name) {
+  document.querySelectorAll('.section').forEach(s => s.classList.remove('active'));
+  document.querySelectorAll('nav button').forEach(b => b.classList.remove('active'));
+  document.getElementById('tab-'+name).classList.add('active');
+  event.currentTarget.classList.add('active');
+  // lazy render
+  if(name === 'types')     renderTypes();
+  if(name === 'self')      renderSelfAttn();
+  if(name === 'qkv')       renderQKV();
+  if(name === 'multihead') renderMultiHead();
+  if(name === 'pe')        { renderPE(); renderPEchart(); }
+  if(name === 'arch')      renderArch();
+}
+
+// ─────────────────────────────────────────────────────
+// TAB 1 — HEATMAP
+// ─────────────────────────────────────────────────────
+const langData = {
+  enfr: {
+    src: ["The","cat","sat","on","the","mat"],
+    tgt: ["Le","chat","était","assis","sur","le","tapis"],
+    weights: [
+      [0.70,0.10,0.05,0.05,0.05,0.05],
+      [0.05,0.75,0.05,0.05,0.05,0.05],
+      [0.05,0.10,0.60,0.10,0.10,0.05],
+      [0.05,0.10,0.10,0.60,0.10,0.05],
+      [0.05,0.05,0.05,0.05,0.70,0.10],
+      [0.05,0.05,0.05,0.05,0.70,0.10],
+      [0.05,0.05,0.05,0.05,0.10,0.70],
+    ]
+  },
+  ende: {
+    src: ["The","dog","runs","very","fast"],
+    tgt: ["Der","Hund","läuft","sehr","schnell"],
+    weights: [
+      [0.80,0.05,0.05,0.05,0.05],
+      [0.05,0.80,0.05,0.05,0.05],
+      [0.05,0.05,0.75,0.10,0.05],
+      [0.05,0.05,0.05,0.80,0.05],
+      [0.05,0.05,0.05,0.10,0.75],
+    ]
+  },
+  enes: {
+    src: ["I","eat","red","apples"],
+    tgt: ["Yo","como","manzanas","rojas"],
+    weights: [
+      [0.85,0.05,0.05,0.05],
+      [0.05,0.85,0.05,0.05],
+      [0.05,0.05,0.55,0.35],
+      [0.05,0.05,0.35,0.55],
+    ]
+  }
+};
+
+let customWeights = null;
+
+function renderHeatmap() {
+  const lang = document.getElementById('lang-select').value;
+  const scheme = document.getElementById('color-select').value;
+  const d = langData[lang];
+  const W = customWeights && customWeights.rows === d.tgt.length && customWeights.cols === d.src.length
+    ? customWeights.data : d.weights;
+  customWeights = null;
+
+  const container = document.getElementById('heatmap-container');
+  container.innerHTML = '';
+
+  // Build table-style layout
+  const table = document.createElement('div');
+  table.style.cssText = 'display:inline-block; user-select:none;';
+
+  // Header row (source tokens)
+  const hRow = document.createElement('div');
+  hRow.style.cssText = 'display:flex; margin-left:68px; margin-bottom:4px;';
+  d.src.forEach(tok => {
+    const lbl = document.createElement('div');
+    lbl.className = 'heatmap-axis-label';
+    lbl.textContent = tok;
+    hRow.appendChild(lbl);
+  });
+  table.appendChild(hRow);
+
+  // Data rows
+  W.forEach((row, ri) => {
+    const rowDiv = document.createElement('div');
+    rowDiv.style.cssText = 'display:flex; align-items:center; margin-bottom:2px;';
+
+    const rlbl = document.createElement('div');
+    rlbl.className = 'heatmap-row-label';
+    rlbl.textContent = d.tgt[ri];
+    rowDiv.appendChild(rlbl);
+
+    row.forEach((val, ci) => {
+      const cell = document.createElement('div');
+      cell.className = 'heatmap-cell';
+      const {bg, fg} = lerpColor(val, scheme);
+      cell.style.background = bg;
+      cell.style.color = fg;
+      cell.textContent = val.toFixed(2);
+      cell.addEventListener('mouseenter', e => showTip(e,
+        `<b>${d.tgt[ri]}</b> → <b>${d.src[ci]}</b><br>weight: <span style="color:var(--accent)">${val.toFixed(4)}</span>`
+      ));
+      cell.addEventListener('mouseleave', hideTip);
+      rowDiv.appendChild(cell);
+    });
+    table.appendChild(rowDiv);
+  });
+
+  // X-axis title
+  const xt = document.createElement('div');
+  xt.style.cssText = 'text-align:center; font-family:"JetBrains Mono",monospace; font-size:0.7rem; color:var(--muted); margin-top:8px;';
+  xt.textContent = '← Source Tokens (Encoder)';
+  table.appendChild(xt);
+
+  container.appendChild(table);
+}
+
+function randomizeWeights() {
+  const lang = document.getElementById('lang-select').value;
+  const d = langData[lang];
+  const rows = d.tgt.length, cols = d.src.length;
+  const W = [];
+  for(let r=0; r<rows; r++) {
+    const raw = Array.from({length:cols}, () => rng() * 2);
+    const sm = softmax(raw);
+    W.push(sm);
+  }
+  customWeights = {rows, cols, data: W};
+  renderHeatmap();
+}
+
+// ─────────────────────────────────────────────────────
+// TAB 2 — ATTENTION TYPES
+// ─────────────────────────────────────────────────────
+let chartScores = null, chartWeights = null;
+
+const baseScores = {
+  additive:    [[0.4,0.7,1.2,2.1,0.9],[0.9,1.5,0.3,0.8,0.5],[0.3,0.5,1.8,0.6,0.4],[0.2,0.4,0.6,2.5,0.3],[0.1,0.3,0.4,0.5,2.2]],
+  multiplicative:[[0.3,0.6,1.0,1.9,0.8],[0.8,1.3,0.2,0.7,0.4],[0.2,0.4,1.6,0.5,0.3],[0.2,0.3,0.5,2.2,0.2],[0.1,0.2,0.3,0.4,2.0]]
+};
+
+function updateNoise(el) {
+  document.getElementById('noise-val').textContent = (el.value/100).toFixed(2);
+  renderTypes();
+}
+
+function renderTypes() {
+  const qi = parseInt(document.getElementById('query-token').value);
+  const noise = parseFloat(document.getElementById('noise-slider').value)/100;
+  const tokens = ["I","love","deep","learning","models"];
+
+  const addScores  = baseScores.additive[qi].map(v => +(v + (rng()-0.5)*noise*2).toFixed(3));
+  const multScores = baseScores.multiplicative[qi].map(v => +(v + (rng()-0.5)*noise*2).toFixed(3));
+  const addW  = softmax(addScores);
+  const multW = softmax(multScores);
+
+  const commonOpts = {
+    responsive: true,
+    plugins: { legend: { labels: { color: '#5a8ab0', font:{family:'JetBrains Mono',size:11} } } },
+    scales: {
+      x: { ticks:{color:'#5a8ab0',font:{family:'JetBrains Mono',size:10}}, grid:{color:'#1e3a5f'} },
+      y: { ticks:{color:'#5a8ab0',font:{family:'JetBrains Mono',size:10}}, grid:{color:'#1e3a5f'} }
+    }
+  };
+
+  if(chartScores) chartScores.destroy();
+  if(chartWeights) chartWeights.destroy();
+
+  chartScores = new Chart(document.getElementById('chart-scores'), {
+    type: 'bar',
+    data: {
+      labels: tokens,
+      datasets: [
+        { label:'Additive', data:addScores, backgroundColor:'rgba(0,212,255,0.75)', borderColor:'#00d4ff', borderWidth:1, borderRadius:4 },
+        { label:'Multiplicative', data:multScores, backgroundColor:'rgba(255,107,53,0.75)', borderColor:'#ff6b35', borderWidth:1, borderRadius:4 }
+      ]
+    },
+    options: { ...commonOpts, plugins: { ...commonOpts.plugins, title:{ display:true, text:`Query: "${tokens[qi]}"`, color:'#e8f4fd', font:{family:'JetBrains Mono',size:12} } } }
+  });
+
+  chartWeights = new Chart(document.getElementById('chart-weights'), {
+    type: 'bar',
+    data: {
+      labels: tokens,
+      datasets: [
+        { label:'Additive', data:addW.map(v=>+v.toFixed(3)), backgroundColor:'rgba(0,212,255,0.75)', borderColor:'#00d4ff', borderWidth:1, borderRadius:4 },
+        { label:'Multiplicative', data:multW.map(v=>+v.toFixed(3)), backgroundColor:'rgba(255,107,53,0.75)', borderColor:'#ff6b35', borderWidth:1, borderRadius:4 }
+      ]
+    },
+    options: { ...commonOpts, scales:{ ...commonOpts.scales, y:{...commonOpts.scales.y, max:1 } } }
+  });
+}
+
+// ─────────────────────────────────────────────────────
+// TAB 3 — SELF-ATTENTION
+// ─────────────────────────────────────────────────────
+function renderSelfAttn() {
+  resetRng(77);
+  const tokens = ["The","quick","brown","fox","jumps","over","the","lazy"];
+  const n = tokens.length;
+  const W = [];
+  for(let i=0;i<n;i++) {
+    const scores = [];
+    for(let j=0;j<n;j++) {
+      // bias toward nearby tokens
+      const dist = Math.abs(i-j);
+      scores.push(randn() * 0.5 + 2.0/(dist+1));
+    }
+    W.push(softmax(scores));
+  }
+
+  // Token buttons
+  const container = document.getElementById('self-attn-container');
+  container.innerHTML = '';
+  const btnRow = document.createElement('div');
+  btnRow.style.cssText = 'display:flex; flex-wrap:wrap; gap:0.75rem; margin-bottom:1.5rem;';
+
+  let activeChart = null;
+  tokens.forEach((tok, ti) => {
+    const btn = document.createElement('button');
+    btn.className = 'btn';
+    btn.style.background = 'var(--surface2)';
+    btn.style.color = 'var(--text)';
+    btn.style.border = '1px solid var(--border)';
+    btn.textContent = tok;
+    btn.onclick = () => {
+      btnRow.querySelectorAll('button').forEach(b=>{ b.style.background='var(--surface2)'; b.style.color='var(--text)'; });
+      btn.style.background = 'var(--accent)';
+      btn.style.color = 'var(--bg)';
+      if(activeChart) activeChart.destroy();
+      const canvas = document.getElementById('self-bar-chart');
+      activeChart = new Chart(canvas, {
+        type:'bar',
+        data:{
+          labels: tokens,
+          datasets:[{
+            label: `Attention from "${tok}"`,
+            data: W[ti].map(v=>+v.toFixed(3)),
+            backgroundColor: tokens.map((_,j) => j===ti ? 'rgba(127,255,107,0.85)' : 'rgba(0,212,255,0.65)'),
+            borderColor: tokens.map((_,j) => j===ti ? '#7fff6b' : '#00d4ff'),
+            borderWidth:1, borderRadius:4
+          }]
+        },
+        options:{
+          responsive:true,
+          plugins:{ legend:{labels:{color:'#5a8ab0',font:{family:'JetBrains Mono',size:11}}},
+            title:{display:true, text:`Self-attention weights FROM "${tok}"`, color:'#e8f4fd', font:{family:'JetBrains Mono',size:12}} },
+          scales:{
+            x:{ticks:{color:'#5a8ab0',font:{family:'JetBrains Mono',size:10}},grid:{color:'#1e3a5f'}},
+            y:{max:1, ticks:{color:'#5a8ab0',font:{family:'JetBrains Mono',size:10}},grid:{color:'#1e3a5f'}}
+          }
+        }
+      });
+    };
+    btnRow.appendChild(btn);
+  });
+
+  const chartWrap = document.createElement('div');
+  chartWrap.innerHTML = '<canvas id="self-bar-chart" height="160"></canvas>';
+  container.appendChild(btnRow);
+  container.appendChild(chartWrap);
+
+  // Trigger first token
+  btnRow.querySelectorAll('button')[0].click();
+
+  // Full matrix heatmap
+  const hm = document.getElementById('self-heatmap');
+  hm.innerHTML = '';
+  const table = document.createElement('div');
+  table.style.cssText = 'display:inline-block;';
+  const hRow = document.createElement('div');
+  hRow.style.cssText = 'display:flex; margin-left:72px;';
+  tokens.forEach(tok => {
+    const lbl = document.createElement('div');
+    lbl.className = 'heatmap-axis-label';
+    lbl.textContent = tok.slice(0,5);
+    hRow.appendChild(lbl);
+  });
+  table.appendChild(hRow);
+  W.forEach((row,ri) => {
+    const rowDiv = document.createElement('div');
+    rowDiv.style.cssText='display:flex; align-items:center; margin-bottom:2px;';
+    const rlbl = document.createElement('div');
+    rlbl.className='heatmap-row-label';
+    rlbl.style.width='72px';
+    rlbl.textContent=tokens[ri].slice(0,6);
+    rowDiv.appendChild(rlbl);
+    row.forEach((val,ci) => {
+      const cell = document.createElement('div');
+      cell.className='heatmap-cell';
+      const {bg,fg}=lerpColor(val,'green');
+      cell.style.background=bg; cell.style.color=fg;
+      cell.textContent=val.toFixed(2);
+      cell.addEventListener('mouseenter',e=>showTip(e,`<b>${tokens[ri]}</b>→<b>${tokens[ci]}</b><br>weight: <span style="color:var(--accent3)">${val.toFixed(4)}</span>`));
+      cell.addEventListener('mouseleave',hideTip);
+      rowDiv.appendChild(cell);
+    });
+    table.appendChild(rowDiv);
+  });
+  hm.appendChild(table);
+}
+
+// ─────────────────────────────────────────────────────
+// TAB 4 — Q K V ATTENTION
+// ─────────────────────────────────────────────────────
+function renderQKV() {
+  resetRng(Date.now() % 9999);
+  const dk = parseInt(document.getElementById('dk-select').value);
+  const tokens = ["I","love","NLP","models"];
+  const n = tokens.length;
+
+  const mat = (r,c) => Array.from({length:r},()=>Array.from({length:c},()=>+randn().toFixed(2)));
+  const Q = mat(n,dk), K = mat(n,dk), V = mat(n,dk);
+
+  // scores = QK^T / sqrt(dk)
+  const raw = Q.map(qRow =>
+    K.map(kRow => +(qRow.reduce((s,v,i)=>s+v*kRow[i],0)/Math.sqrt(dk)).toFixed(3))
+  );
+  const W2 = softmax2d(raw).map(r=>r.map(v=>+v.toFixed(3)));
+  const Out = W2.map(wRow =>
+    V[0].map((_,j) => +(wRow.reduce((s,v,i)=>s+v*V[i][j],0)).toFixed(3))
+  );
+
+  function miniHeatmap(mat, container, scheme) {
+    const el = document.getElementById(container);
+    el.innerHTML = '';
+    const tbl = document.createElement('div');
+    tbl.style.cssText = 'display:inline-block; overflow:auto; max-width:100%;';
+    mat.forEach((row,ri) => {
+      const rowDiv = document.createElement('div');
+      rowDiv.style.cssText='display:flex; align-items:center; margin-bottom:1px;';
+      const lbl=document.createElement('div');
+      lbl.style.cssText='font-family:"JetBrains Mono",monospace;font-size:0.6rem;color:var(--muted);width:44px;text-align:right;padding-right:4px;';
+      lbl.textContent=tokens[ri];
+      rowDiv.appendChild(lbl);
+      const colsToShow = Math.min(row.length, 8);
+      row.slice(0,colsToShow).forEach((val,ci) => {
+        const minV = Math.min(...mat.flat()), maxV = Math.max(...mat.flat());
+        const t = maxV===minV ? 0.5 : (val-minV)/(maxV-minV);
+        const cell = document.createElement('div');
+        cell.style.cssText=`width:32px;height:28px;display:flex;align-items:center;justify-content:center;border-radius:3px;font-family:"JetBrains Mono",monospace;font-size:0.55rem;font-weight:700;margin:1px;cursor:default;`;
+        const {bg,fg}=lerpColor(t,scheme);
+        cell.style.background=bg; cell.style.color=fg;
+        cell.textContent=val.toFixed? val.toFixed(2):val;
+        cell.addEventListener('mouseenter',e=>showTip(e,`row:${tokens[ri]} col:${ci}<br>val: <span style="color:var(--accent)">${val}</span>`));
+        cell.addEventListener('mouseleave',hideTip);
+        rowDiv.appendChild(cell);
+      });
+      if(row.length > 8) {
+        const more=document.createElement('div');
+        more.style.cssText='font-family:"JetBrains Mono",monospace;font-size:0.55rem;color:var(--muted);padding-left:4px;';
+        more.textContent=`+${row.length-8}`;
+        rowDiv.appendChild(more);
+      }
+      tbl.appendChild(rowDiv);
+    });
+    el.appendChild(tbl);
+  }
+
+  miniHeatmap(Q,  'qkv-Q','blue');
+  miniHeatmap(K,  'qkv-K','green');
+  miniHeatmap(W2, 'qkv-W','heat');
+  miniHeatmap(Out,'qkv-O','blue');
+}
+
+// ─────────────────────────────────────────────────────
+// TAB 5 — MULTI-HEAD
+// ─────────────────────────────────────────────────────
+function updateHeads(el) {
+  document.getElementById('heads-val').textContent = el.value;
+  renderMultiHead();
+}
+
+function renderMultiHead() {
+  resetRng(Date.now() % 7777);
+  const nHeads = parseInt(document.getElementById('heads-slider').value);
+  const tokens = ["The","quick","brown","fox","jumps"];
+  const n = tokens.length;
+  const container = document.getElementById('multihead-container');
+  container.style.gridTemplateColumns = `repeat(${Math.min(nHeads,3)}, 1fr)`;
+  container.innerHTML = '';
+
+  const schemes = ['blue','heat','green','blue','heat','green'];
+  const colors = ['var(--accent)','var(--accent2)','var(--accent3)','var(--accent)','var(--accent2)','var(--accent3)'];
+
+  for(let h=0; h<nHeads; h++) {
+    const shift = (h % 3) - 1;
+    const noise = 0.1 + h*0.05;
+    const W = [];
+    for(let i=0;i<n;i++){
+      const scores=[];
+      for(let j=0;j<n;j++){
+        const dist=Math.abs(i-j-shift);
+        scores.push(randn()*noise + 1.8/(dist+1));
+      }
+      W.push(softmax(scores));
+    }
+
+    const card = document.createElement('div');
+    card.className='card';
+    card.innerHTML=`<div class="card-title" style="color:${colors[h]}">Head ${h+1} — ${['Local','Forward','Backward','Syntax','Long-range','Cross'][h]}</div>`;
+
+    const tbl = document.createElement('div');
+    tbl.style.cssText='display:inline-block;';
+    const hRow=document.createElement('div');
+    hRow.style.cssText='display:flex;margin-left:60px;';
+    tokens.forEach(tok=>{
+      const l=document.createElement('div');
+      l.className='heatmap-axis-label';
+      l.style.width='44px';
+      l.textContent=tok.slice(0,5);
+      hRow.appendChild(l);
+    });
+    tbl.appendChild(hRow);
+    W.forEach((row,ri)=>{
+      const rowDiv=document.createElement('div');
+      rowDiv.style.cssText='display:flex;align-items:center;margin-bottom:1px;';
+      const lbl=document.createElement('div');
+      lbl.className='heatmap-row-label';
+      lbl.style.width='60px';
+      lbl.textContent=tokens[ri];
+      rowDiv.appendChild(lbl);
+      row.forEach((val,ci)=>{
+        const cell=document.createElement('div');
+        cell.style.cssText='width:44px;height:36px;display:flex;align-items:center;justify-content:center;border-radius:3px;font-family:"JetBrains Mono",monospace;font-size:0.65rem;font-weight:700;margin:1px;cursor:default;transition:transform 0.1s;';
+        const {bg,fg}=lerpColor(val,schemes[h]);
+        cell.style.background=bg; cell.style.color=fg;
+        cell.textContent=val.toFixed(2);
+        cell.addEventListener('mouseenter',e=>{
+          cell.style.transform='scale(1.15)';
+          showTip(e,`Head ${h+1}<br>${tokens[ri]}→${tokens[ci]}<br><span style="color:${colors[h]}">${val.toFixed(4)}</span>`);
+        });
+        cell.addEventListener('mouseleave',()=>{ cell.style.transform=''; hideTip(); });
+        rowDiv.appendChild(cell);
+      });
+      tbl.appendChild(rowDiv);
+    });
+    card.appendChild(tbl);
+    container.appendChild(card);
+  }
+}
+
+// ─────────────────────────────────────────────────────
+// TAB 6 — POSITIONAL ENCODING
+// ─────────────────────────────────────────────────────
+let peChart = null;
+
+function getPE(seqLen, dModel) {
+  const PE = [];
+  for(let pos=0; pos<seqLen; pos++) {
+    const row = [];
+    for(let i=0; i<dModel; i++) {
+      if(i%2===0) row.push(Math.sin(pos/Math.pow(10000, i/dModel)));
+      else         row.push(Math.cos(pos/Math.pow(10000, (i-1)/dModel)));
+    }
+    PE.push(row);
+  }
+  return PE;
+}
+
+function renderPE() {
+  const seqLen = parseInt(document.getElementById('pe-seq').value);
+  const dModel = parseInt(document.getElementById('pe-d').value);
+  document.getElementById('pe-seq-val').textContent = seqLen;
+  const PE = getPE(seqLen, dModel);
+
+  const container = document.getElementById('pe-heatmap');
+  container.innerHTML='';
+  const grid = document.createElement('div');
+  grid.style.cssText=`display:grid; grid-template-columns:repeat(${Math.min(dModel,64)},1fr); gap:1px; width:100%;`;
+
+  for(let pos=0; pos<seqLen; pos++){
+    const colsToShow = Math.min(dModel, 64);
+    for(let i=0; i<colsToShow; i++){
+      const val=PE[pos][i];
+      const t=(val+1)/2;
+      const cell=document.createElement('div');
+      cell.style.cssText=`height:14px; border-radius:1px; transition:opacity 0.2s;`;
+      const {bg}=lerpColor(t,'heat');
+      cell.style.background=bg;
+      cell.addEventListener('mouseenter',e=>showTip(e,`pos:${pos} dim:${i}<br>val: <span style="color:var(--accent)">${val.toFixed(4)}</span>`));
+      cell.addEventListener('mouseleave',hideTip);
+      grid.appendChild(cell);
+    }
+  }
+  container.appendChild(grid);
+  renderPEchart();
+}
+
+function renderPEchart() {
+  const seqLen = parseInt(document.getElementById('pe-seq').value);
+  const dModel = parseInt(document.getElementById('pe-d').value);
+  const PE = getPE(seqLen, dModel);
+
+  const select = document.getElementById('pe-dims-select');
+  const selectedDims = Array.from(select.selectedOptions).map(o=>parseInt(o.value)).filter(d=>d<dModel);
+  if(!selectedDims.length) return;
+
+  const positions = Array.from({length:seqLen},(_,i)=>i);
+  const palette = ['#00d4ff','#ff6b35','#7fff6b','#c084fc','#fbbf24','#f87171'];
+
+  if(peChart) peChart.destroy();
+  peChart = new Chart(document.getElementById('pe-chart'), {
+    type:'line',
+    data:{
+      labels: positions,
+      datasets: selectedDims.map((dim,idx)=>({
+        label:`dim ${dim}`,
+        data: PE.map(r=>+r[dim].toFixed(4)),
+        borderColor: palette[idx%palette.length],
+        backgroundColor:'transparent',
+        borderWidth:2, pointRadius:2, tension:0.4
+      }))
+    },
+    options:{
+      responsive:true,
+      plugins:{ legend:{labels:{color:'#5a8ab0',font:{family:'JetBrains Mono',size:10}}} },
+      scales:{
+        x:{title:{display:true,text:'Position',color:'#5a8ab0',font:{family:'JetBrains Mono'}},
+           ticks:{color:'#5a8ab0',font:{family:'JetBrains Mono',size:9}},grid:{color:'#1e3a5f'}},
+        y:{min:-1,max:1,title:{display:true,text:'Value',color:'#5a8ab0',font:{family:'JetBrains Mono'}},
+           ticks:{color:'#5a8ab0',font:{family:'JetBrains Mono',size:9}},grid:{color:'#1e3a5f'}}
+      }
+    }
+  });
+}
+
+// ─────────────────────────────────────────────────────
+// TAB 7 — ARCHITECTURE DIAGRAM
+// ─────────────────────────────────────────────────────
+let encN=1, decN=1;
+function updateLayers(side, el) {
+  if(side==='enc') { encN=parseInt(el.value); document.getElementById('enc-layers-val').textContent=el.value; }
+  else             { decN=parseInt(el.value); document.getElementById('dec-layers-val').textContent=el.value; }
+  renderArch();
+}
+
+const blockDescs = {
+  'Input Embedding\n+ Positional Enc': 'Converts token IDs to dense vectors and adds positional information so the model knows token order.',
+  'Multi-Head\nSelf-Attention': 'Each token attends to every other token. Multiple heads capture different relationship types in parallel.',
+  'Add & LayerNorm': 'Residual connection (x + sublayer(x)) stabilizes gradients. Layer Norm normalizes activations.',
+  'Feed-Forward\nNetwork': 'Two linear layers with ReLU: FFN(x)=max(0,xW₁+b₁)W₂+b₂. Applied to each position independently.',
+  'Encoder\nOutput': 'Contextual representations of the full source sequence, passed to each decoder layer via cross-attention.',
+  'Output Embedding\n+ Positional Enc': 'Same as encoder side but for the target sequence (shifted right, masked to prevent future peeking).',
+  'Masked Multi-Head\nSelf-Attention': 'Same as encoder self-attention but future tokens are masked — the model can only look left.',
+  'Cross-Attention\n(Enc→Dec)': 'Queries come from the decoder, Keys and Values come from the encoder output. This is where source context enters.',
+  'Linear +\nSoftmax': 'Projects decoder output to vocabulary size, then softmax gives probability over all tokens.',
+};
+
+function renderArch() {
+  const svg = d3.select('#arch-svg');
+  svg.selectAll('*').remove();
+
+  const W=780, H=680;
+  const bw=230, bh=44, gap=10;
+  const encX=60, decX=W/2+30;
+
+  const encBlocks = [
+    {label:'Input Embedding\n+ Positional Enc', color:'#1565c0'},
+    {label:'Multi-Head\nSelf-Attention', color:'#0d47a1'},
+    {label:'Add & LayerNorm', color:'#4a148c'},
+    {label:'Feed-Forward\nNetwork', color:'#0d47a1'},
+    {label:'Add & LayerNorm', color:'#4a148c'},
+  ];
+
+  const decBlocks = [
+    {label:'Output Embedding\n+ Positional Enc', color:'#bf360c'},
+    {label:'Masked Multi-Head\nSelf-Attention', color:'#b71c1c'},
+    {label:'Add & LayerNorm', color:'#4a148c'},
+    {label:'Cross-Attention\n(Enc→Dec)', color:'#b71c1c'},
+    {label:'Add & LayerNorm', color:'#4a148c'},
+    {label:'Feed-Forward\nNetwork', color:'#b71c1c'},
+    {label:'Add & LayerNorm', color:'#4a148c'},
+  ];
+
+  const outBlocks = [
+    {label:'Linear +\nSoftmax', color:'#1b5e20'},
+  ];
+
+  function getY(blocks, idx) {
+    return H - 80 - (blocks.length - idx) * (bh + gap);
+  }
+
+  function drawBlock(x, y, label, color, repeat=1) {
+    const g = svg.append('g').style('cursor','pointer');
+    g.append('rect')
+      .attr('x',x).attr('y',y).attr('width',bw).attr('height',bh)
+      .attr('rx',6)
+      .attr('fill',color)
+      .attr('stroke','rgba(255,255,255,0.15)')
+      .attr('stroke-width',1);
+
+    const lines = label.split('\n');
+    lines.forEach((line,li)=>{
+      g.append('text')
+        .attr('x',x+bw/2).attr('y',y+bh/2+(li-(lines.length-1)/2)*14)
+        .attr('text-anchor','middle').attr('dominant-baseline','middle')
+        .attr('fill','#e8f4fd')
+        .attr('font-family','Syne,sans-serif')
+        .attr('font-size','11px').attr('font-weight','700')
+        .text(line);
+    });
+
+    if(repeat > 1) {
+      g.append('text')
+        .attr('x',x+bw-8).attr('y',y+8)
+        .attr('text-anchor','end').attr('fill','rgba(255,255,255,0.6)')
+        .attr('font-family','JetBrains Mono,monospace').attr('font-size','9px')
+        .text(`×${repeat}`);
+    }
+
+    g.on('mouseenter', function(event){
+      d3.select(this).select('rect').attr('stroke','#00d4ff').attr('stroke-width',2);
+      const desc = blockDescs[label] || label;
+      showTip(event, `<b>${label.replace('\n',' ')}</b><br><span style="color:var(--muted);max-width:220px;display:block">${desc}</span>`);
+    });
+    g.on('mouseleave',function(){
+      d3.select(this).select('rect').attr('stroke','rgba(255,255,255,0.15)').attr('stroke-width',1);
+      hideTip();
+    });
+    return y;
+  }
+
+  function drawArrow(x1,y1,x2,y2,color='#5a8ab0') {
+    svg.append('line')
+      .attr('x1',x1).attr('y1',y1).attr('x2',x2).attr('y2',y2)
+      .attr('stroke',color).attr('stroke-width',1.5)
+      .attr('marker-end','url(#arr)');
+  }
+
+  // Arrowhead
+  svg.append('defs').append('marker')
+    .attr('id','arr').attr('markerWidth','8').attr('markerHeight','8')
+    .attr('refX','6').attr('refY','3').attr('orient','auto')
+    .append('path').attr('d','M0,0 L0,6 L8,3 z').attr('fill','#5a8ab0');
+
+  // ENCODER
+  encBlocks.forEach((blk,i)=>{
+    const y = getY(encBlocks,i);
+    drawBlock(encX, y, blk.label, blk.color, i>=1&&i<=4?encN:1);
+    if(i>0){
+      const yPrev=getY(encBlocks,i-1)+bh;
+      drawArrow(encX+bw/2, yPrev, encX+bw/2, y);
+    }
+  });
+
+  // Encoder output box
+  const encOutY = getY(encBlocks,0)-bh-gap-30;
+  drawBlock(encX, encOutY, 'Encoder\nOutput', '#2e7d32');
+  drawArrow(encX+bw/2, getY(encBlocks,0), encX+bw/2, encOutY+bh);
+
+  // DECODER
+  decBlocks.forEach((blk,i)=>{
+    const y = getY(decBlocks,i);
+    drawBlock(decX, y, blk.label, blk.color, i>=1&&i<=6?decN:1);
+    if(i>0){
+      const yPrev=getY(decBlocks,i-1)+bh;
+      drawArrow(decX+bw/2, yPrev, decX+bw/2, y);
+    }
+  });
+
+  // Output block
+  const outY = getY(decBlocks,0) - bh - gap - 30;
+  drawBlock(decX, outY, outBlocks[0].label, outBlocks[0].color);
+  drawArrow(decX+bw/2, getY(decBlocks,0), decX+bw/2, outY+bh);
+
+  // Cross-attention arrow from encoder to decoder
+  const crossSrcY = encOutY + bh/2;
+  const crossDstY = getY(decBlocks,3) + bh/2;
+  const midX = (encX+bw + decX)/2;
+  svg.append('path')
+    .attr('d',`M ${encX+bw} ${crossSrcY} C ${midX+40} ${crossSrcY}, ${midX-40} ${crossDstY}, ${decX} ${crossDstY}`)
+    .attr('fill','none').attr('stroke','#f57f17').attr('stroke-width',2)
+    .attr('stroke-dasharray','6,3')
+    .attr('marker-end','url(#arr-orange)');
+
+  svg.select('defs').append('marker')
+    .attr('id','arr-orange').attr('markerWidth','8').attr('markerHeight','8')
+    .attr('refX','6').attr('refY','3').attr('orient','auto')
+    .append('path').attr('d','M0,0 L0,6 L8,3 z').attr('fill','#f57f17');
+
+  svg.append('text')
+    .attr('x',midX).attr('y',(crossSrcY+crossDstY)/2-8)
+    .attr('text-anchor','middle').attr('fill','#f57f17')
+    .attr('font-family','JetBrains Mono,monospace').attr('font-size','10px').attr('font-weight','700')
+    .text('encoder context');
+
+  // Column labels
+  ['ENCODER','DECODER'].forEach((lbl,i)=>{
+    svg.append('text')
+      .attr('x',(i===0?encX:decX)+bw/2).attr('y',22)
+      .attr('text-anchor','middle').attr('fill',i===0?'#1565c0':'#bf360c')
+      .attr('font-family','Syne,sans-serif').attr('font-size','16px').attr('font-weight','800')
+      .text(lbl);
+  });
+}
+
+// ─────────────────────────────────────────────────────
+// INIT
+// ─────────────────────────────────────────────────────
+window.addEventListener('DOMContentLoaded', () => {
+  renderHeatmap();
+});
+</script>
+</body>
+</html>
